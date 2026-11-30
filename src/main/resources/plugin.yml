@@ -3,6 +3,7 @@ version: '${project.version}'
 main: org.Cry_Legende.sHShopGuiTop.SHShopGuiTop
 api-version: '1.20'
 author: Cry_Legende
+description: Classement des items les plus vendus au shop ShopGUI+, en placeholders.
 depend: [PlaceholderAPI, ShopGUIPlus]
 # SHNetwork est facultatif : sans lui, les ventes restent dans sales.yml de ce serveur.
 softdepend: [SHNetwork]
@@ -17,7 +18,7 @@ commands:
     description: Administration de SHShopGuiTop.
     usage: /<command> <record|top|reload>
   recordsale:
-    description: Ancienne commande, identique à /shshopguitop record.
+    description: Identique à /shshopguitop record.
     usage: /<command> <quantité> | /<command> <article> <quantité> <revenu>
     permission: shshopguitop.admin.record
 
@@ -33,7 +34,7 @@ permissions:
     description: /shshopguitop reload, recharge config.yml et messages.yml.
     default: op
   shshopguitop.admin.record:
-    description: /shshopguitop record, enregistre une vente à la main (test). Sans cela, n'importe quel joueur gonflait le classement.
+    description: /shshopguitop record, enregistre une vente à la main (test). Sans cette permission, n'importe quel joueur pourrait gonfler le classement.
     default: op
   shshopguitop.admin.top:
     description: /shshopguitop top, affiche le classement avec les valeurs exactes.
