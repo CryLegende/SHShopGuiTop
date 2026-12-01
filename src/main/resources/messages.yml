@@ -9,6 +9,7 @@
 #   {count}      nombre d'articles affichés (top-header)
 #   {rank} {item} {id} {sold} {revenue}   ligne du classement (top-line) : nom traduit, nom interne dans ShopGUI+,
 #                exemplaires vendus, revenu total exact
+#   {value}      nombre à un chiffre après la virgule (number-thousands, number-millions)
 
 no-permission: "&7&l« &f&lSH &8&l» &fCommande inconnue, essayez autre chose."
 usage: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shshopguitop <{commands}>&7."
@@ -31,3 +32,7 @@ record-done-item: "&7&l« &a&lSH &8&l» &7Vente enregistrée pour &a{item}&7."
 top-header: "&7&l« &e&lSH &8&l» &7Classement des ventes : &e{count} &7articles."
 top-line: "&8• &e{rank}. &f{item} &8(&7{id}&8) &7: &e{sold} &7vendus, &e{revenue} &7SHC"
 top-empty: "&7&l« &e&lSH &8&l» &7Aucune vente enregistrée pour le moment."
+
+# Nombres abrégés des placeholders %shshopguitop_topN% ({sold} et {revenue}) : milliers, puis millions
+number-thousands: "{value}k"
+number-millions: "{value}m"

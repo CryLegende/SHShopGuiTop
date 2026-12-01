@@ -40,6 +40,7 @@ public class SHShopGuiTop extends JavaPlugin {
     private final Object fileLock = new Object();
     // Classement commun aux serveurs du réseau ; null sans SHNetwork, sales.yml fait alors foi
     private NetworkSales network;
+    private volatile YamlConfiguration config;
     private volatile Messages messages;
 
     /**
@@ -65,14 +66,14 @@ public class SHShopGuiTop extends JavaPlugin {
     }
 
     /**
-     * Formate un nombre en ajoutant des suffixes (k pour milliers, m pour millions).
+     * Formate un nombre abrégé selon number-thousands et number-millions de messages.yml.
      * Exemple : 128 -> "128", 1500 -> "1.5k", 2000000 -> "2.0m"
      */
-    public static String formatNumber(double number) {
+    String formatNumber(double number) {
         if (number >= 1_000_000) {
-            return String.format(Locale.ROOT, "%.1fm", number / 1_000_000);
+            return messages.number("number-millions", String.format(Locale.ROOT, "%.1f", number / 1_000_000));
         } else if (number >= 1_000) {
-            return String.format(Locale.ROOT, "%.1fk", number / 1_000);
+            return messages.number("number-thousands", String.format(Locale.ROOT, "%.1f", number / 1_000));
         } else {
             return String.valueOf((int) number);
         }
@@ -81,7 +82,15 @@ public class SHShopGuiTop extends JavaPlugin {
     @Override
     public void onEnable() {
         instance = this;
-        saveDefaultConfig();
+        try {
+            config = readConfig();
+        } catch (IOException | InvalidConfigurationException e) {
+            // Fichier laissé tel quel : les valeurs du jar servent en attendant
+            getLogger().warning("config.yml illisible, valeurs du jar utilisées : " + e.getMessage());
+            config = new YamlConfiguration();
+            config.setDefaults(Messages.jarFile(this, "config.yml"));
+        }
+        SalesManager.getInstance().setTopSize(topSize());
 
         salesFile = new File(getDataFolder(), "sales.yml");
         if (!salesFile.exists()) {
@@ -97,8 +106,6 @@ public class SHShopGuiTop extends JavaPlugin {
 
         new SHShopGuiTopExpansion(this).register();
 
-        // Crée messages.yml au premier démarrage
-        Messages.prepare(this);
         try {
             messages = Messages.load(this);
         } catch (IOException | InvalidConfigurationException e) {
@@ -116,12 +123,13 @@ public class SHShopGuiTop extends JavaPlugin {
 
         // Sauvegarde périodique hors du thread principal : un crash ne fait plus perdre toutes les ventes depuis le démarrage
         if (network == null) {
+            long saveTicks = 20L * 60 * Math.max(1, config.getInt("save-interval-minutes"));
             getServer().getScheduler().runTaskTimerAsynchronously(this, () -> {
                 if (dirty) {
                     dirty = false;
                     saveSales();
                 }
-            }, 6000L, 6000L);
+            }, saveTicks, saveTicks);
         }
 
     }
@@ -141,21 +149,21 @@ public class SHShopGuiTop extends JavaPlugin {
      * référence, comme avant.
      */
     private void enableNetwork() {
-        if (!getConfig().getBoolean("reseau.actif", true)) return;
+        if (!config.getBoolean("reseau.actif", true)) return;
         if (!Bukkit.getPluginManager().isPluginEnabled("SHNetwork")) return;
-        String url = getConfig().getString("reseau.base-de-donnees.url", "");
-        String password = getConfig().getString("reseau.base-de-donnees.mot-de-passe", "");
+        String url = config.getString("reseau.base-de-donnees.url", "");
+        String password = config.getString("reseau.base-de-donnees.mot-de-passe", "");
         if (url.isBlank() || password.equals("CHANGE_ME")) {
             getLogger().warning("SHNetwork détecté mais reseau.base-de-donnees n'est pas renseignée : classement local à ce serveur.");
             return;
         }
         try {
             SalesStore store = new SalesDatabase(url,
-                getConfig().getString("reseau.base-de-donnees.utilisateur", ""), password,
-                Math.max(250, getConfig().getInt("reseau.base-de-donnees.delai-ms", 3000)));
+                config.getString("reseau.base-de-donnees.utilisateur", ""), password,
+                Math.max(250, config.getInt("reseau.base-de-donnees.delai-ms", 3000)));
             NetworkSales sales = new NetworkSales(this, store);
-            sales.enable(Math.max(1, getConfig().getInt("reseau.ecriture-secondes", 10)),
-                Math.max(1, getConfig().getInt("reseau.rafraichissement-secondes", 60)),
+            sales.enable(Math.max(1, config.getInt("reseau.ecriture-secondes", 10)),
+                Math.max(1, config.getInt("reseau.rafraichissement-secondes", 60)),
                 SalesManager.getInstance().allRows());
             SalesManager.getInstance().useNetwork(sales);
             network = sales;
@@ -204,17 +212,31 @@ public class SHShopGuiTop extends JavaPlugin {
     void reload(CommandSender sender) {
         String file = "config.yml";
         try {
-            new YamlConfiguration().load(new File(getDataFolder(), file));
+            YamlConfiguration fresh = readConfig();
             file = "messages.yml";
             Messages loaded = Messages.load(this);
-            reloadConfig();
+            config = fresh;
             messages = loaded;
+            SalesManager.getInstance().setTopSize(topSize());
             send(sender, "reloaded");
         } catch (IOException | InvalidConfigurationException e) {
             String error = e.getMessage() == null ? e.toString() : e.getMessage().lines().findFirst().orElse("");
+            if (error.startsWith(file + " : ")) {
+                error = error.substring(file.length() + 3);
+            }
             getLogger().warning(file + " illisible, l'ancienne configuration reste active : " + error);
             send(sender, "reload-failed", "file", file, "error", error);
         }
+    }
+
+    /** config.yml du serveur, complété par les options nouvelles du jar. */
+    private YamlConfiguration readConfig() throws IOException, InvalidConfigurationException {
+        return FichierConfig.charger(this, "config.yml");
+    }
+
+    /** Nombre d'articles du classement (placeholder.top-size). */
+    private int topSize() {
+        return Math.max(1, config.getInt("placeholder.top-size"));
     }
 
     public static SHShopGuiTop getInstance() {
@@ -269,7 +291,7 @@ public class SHShopGuiTop extends JavaPlugin {
                 } catch (NumberFormatException e) {
                     return "";
                 }
-                if (rank < 1 || rank > 10) return "";
+                if (rank < 1 || rank > SalesManager.getInstance().topSize()) return "";
 
                 List<SalesStatsEntry> topList = SalesManager.getInstance().getTopSales();
                 if (topList.size() < rank) return "";
@@ -278,11 +300,11 @@ public class SHShopGuiTop extends JavaPlugin {
                 // On utilise ici la traduction intégrée pour obtenir le nom en français.
                 String displayName = getMinecraftTranslatedName(entry.getMinecraftId());
 
-                String format = plugin.getConfig().getString("placeholder.format", "Top {index}: {item} - Vendus: {sold} - Revenu: {revenue}");
+                String format = plugin.config.getString("placeholder.format", "Top {index}: {item} - Vendus: {sold} - Revenu: {revenue}");
                 format = format.replace("{index}", String.valueOf(rank))
                     .replace("{item}", displayName)
-                    .replace("{sold}", formatNumber(entry.getSold()))
-                    .replace("{revenue}", formatNumber(entry.getRevenue()));
+                    .replace("{sold}", plugin.formatNumber(entry.getSold()))
+                    .replace("{revenue}", plugin.formatNumber(entry.getRevenue()));
 
                 return ChatColor.translateAlternateColorCodes('&', format);
             }
@@ -300,6 +322,17 @@ public class SHShopGuiTop extends JavaPlugin {
         private List<SalesStatsEntry> topCache;
         // Classement commun aux serveurs : s'il est là, les ventes et le top passent par lui
         private volatile NetworkSales network;
+        // Nombre d'articles du classement (placeholder.top-size), relu par /shshopguitop reload
+        private volatile int topSize = 10;
+
+        synchronized void setTopSize(int size) {
+            topSize = size;
+            topCache = null;
+        }
+
+        public int topSize() {
+            return topSize;
+        }
 
         void useNetwork(NetworkSales network) {
             this.network = network;
@@ -346,7 +379,7 @@ public class SHShopGuiTop extends JavaPlugin {
         }
 
         /**
-         * Renvoie la liste triée des ventes (du plus vendu au moins vendu), limitée aux 10 premiers éléments.
+         * Renvoie la liste triée des ventes (du plus vendu au moins vendu), limitée aux placeholder.top-size premiers.
          */
         public synchronized List<SalesStatsEntry> getTopSales() {
             if (network != null) {
@@ -358,7 +391,7 @@ public class SHShopGuiTop extends JavaPlugin {
                     list.add(new SalesStatsEntry(e.getInternalName(), e.getMinecraftId(), e.getSold(), e.getRevenue()));
                 }
                 list.sort((e1, e2) -> Integer.compare(e2.getSold(), e1.getSold()));
-                topCache = List.copyOf(list.size() > 10 ? list.subList(0, 10) : list);
+                topCache = List.copyOf(list.size() > topSize ? list.subList(0, topSize) : list);
             }
             return topCache;
         }

@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHShopGuiTop.network;
 
+import org.Cry_Legende.sHShopGuiTop.SHShopGuiTop.SalesManager;
 import org.Cry_Legende.sHShopGuiTop.SHShopGuiTop.SalesStatsEntry;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -20,8 +21,6 @@ import java.util.logging.Level;
  * <p>Une seule tâche à la fois parle à la base (fil dédié), jamais le fil principal.</p>
  */
 public final class NetworkSales {
-
-    private static final int TOP_SIZE = 10;
 
     private final JavaPlugin plugin;
     private final SalesStore store;
@@ -98,8 +97,9 @@ public final class NetworkSales {
 
     private void refresh() {
         try {
-            List<SalesStatsEntry> list = new ArrayList<>(TOP_SIZE);
-            for (SalesStore.Row row : store.top(TOP_SIZE)) {
+            int size = SalesManager.getInstance().topSize();
+            List<SalesStatsEntry> list = new ArrayList<>(size);
+            for (SalesStore.Row row : store.top(size)) {
                 list.add(new SalesStatsEntry(row.item(), row.minecraftId(), (int) Math.min(Integer.MAX_VALUE, row.sold()), row.revenue()));
             }
             top = List.copyOf(list);
